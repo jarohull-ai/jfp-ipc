@@ -1,5 +1,9 @@
 # jfp-ipc
 
+[![jfp-ipc intro video](assets/jfp-ipc-banner.jpg)](assets/jfp-ipc-intro.mp4)
+
+<sub>Click the image to open the 10-second intro video.</sub>
+
 **Deterministic IPC and trust boundary for untrusted LLM output.**
 No hallucinated tool calls. No echoed injections.
 
