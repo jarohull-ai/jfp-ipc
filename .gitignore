@@ -1,3 +1,9 @@
 /target
 *.swp
 __pycache__/
+
+# Local test output
+traces_*.json
+audit*.jsonl
+quarantine*/
+jfp-verify.log

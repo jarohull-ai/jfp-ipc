@@ -1,0 +1,53 @@
+name: Injection suite
+
+# Runs scripts/injection_suite.py against several models through Ollama,
+# one job per model. Start it from the Actions tab ("Run workflow").
+# Results appear in each job's log and in the run summary.
+
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "JSON list of Ollama models"
+        required: true
+        default: '["qwen2.5:3b", "llama3.2:3b", "llama3.2:1b", "gemma3:4b", "smollm2:1.7b"]'
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    name: ${{ matrix.model }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(inputs.models) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build jfp-verify
+        run: cargo build --release --locked --bin jfp-verify
+      - name: Install Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          if ! curl -sf http://localhost:11434/api/version > /dev/null; then
+            nohup ollama serve > ollama.log 2>&1 &
+          fi
+          for _ in $(seq 1 30); do
+            curl -sf http://localhost:11434/api/version && break
+            sleep 2
+          done
+      - name: Pull model
+        run: ollama pull "${{ matrix.model }}"
+      - name: Run suite
+        run: |
+          python3 scripts/injection_suite.py --model "${{ matrix.model }}" | tee report.txt
+          {
+            echo "## ${{ matrix.model }}"
+            echo
+            echo '```'
+            cat report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
