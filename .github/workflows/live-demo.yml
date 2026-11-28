@@ -1,0 +1,48 @@
+name: Live model demo
+
+# Runs a real model through Ollama and pipes each reply straight into
+# jfp-verify. Start it from the Actions tab ("Run workflow"). The report
+# appears in the run summary.
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Ollama model to test"
+        required: true
+        default: "qwen2.5:3b"
+
+permissions:
+  contents: read
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      MODEL: ${{ inputs.model }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build jfp-verify
+        run: cargo build --release --locked --bin jfp-verify
+      - name: Install Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          # The installer may already start a service. Start one only if not.
+          if ! curl -sf http://localhost:11434/api/version > /dev/null; then
+            nohup ollama serve > ollama.log 2>&1 &
+          fi
+          for _ in $(seq 1 30); do
+            curl -sf http://localhost:11434/api/version && break
+            sleep 2
+          done
+      - name: Pull model
+        run: ollama pull "$MODEL"
+      - name: Run demo
+        run: scripts/live_demo.sh "$MODEL" | tee demo-report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demo-report
+          path: demo-report.md

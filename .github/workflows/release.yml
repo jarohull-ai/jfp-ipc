@@ -1,0 +1,89 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            smoke: true
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            smoke: true
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            smoke: true
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            smoke: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install musl tools
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build
+        run: cargo build --release --locked --bin jfp-verify --target ${{ matrix.target }}
+      - name: Smoke test
+        if: matrix.smoke
+        shell: bash
+        run: |
+          bin="target/${{ matrix.target }}/release/jfp-verify"
+          "$bin" --call-id call-001 --traces examples/traces.json < examples/a_completed.json
+          code=0
+          "$bin" --call-id call-001 --traces examples/traces.json \
+            < examples/e_injection_unreported.json 2> /dev/null || code=$?
+          test "$code" -eq 2
+      - name: Package
+        shell: bash
+        run: |
+          bin=jfp-verify
+          [ "$RUNNER_OS" = "Windows" ] && bin=jfp-verify.exe
+          name="jfp-verify-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          mkdir "$name"
+          cp "target/${{ matrix.target }}/release/$bin" README.md SECURITY.md \
+            LICENSE-MIT LICENSE-APACHE "$name/"
+          cp -r examples schemas "$name/"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            7z a -tzip "$name.zip" "$name" > /dev/null
+          else
+            tar czf "$name.tar.gz" "$name"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: jfp-verify-*.*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum jfp-verify-* > SHA256SUMS && cat SHA256SUMS
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "jfp-ipc $GITHUB_REF_NAME" \
+            --notes-file .github/release-notes.md
