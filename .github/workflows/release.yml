@@ -78,7 +78,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.target }}
-          path: jfp-verify-*.*
+          # Archives only. The staging folder name also contains dots.
+          path: |
+            jfp-verify-*.tar.gz
+            jfp-verify-*.zip
           if-no-files-found: error
 
   release:
