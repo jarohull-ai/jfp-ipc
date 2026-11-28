@@ -37,6 +37,19 @@ jobs:
           check x_forged_trace 1
           ./target/debug/jfp-verify --call-id call-001 --traces examples/traces.json \
             --allow-fence < examples/f_fenced.md > /dev/null
+          check invalid/live_model_blocked 1
+          # Every example in the model prompt must be a frame jfp-verify accepts
+          # (exit 0) or quarantines on purpose (exit 2).
+          grep '^{"protocol"' examples/model_prompt.md | sed 's/<CALL_ID>/call-001/' \
+            | while IFS= read -r example; do
+                code=0
+                printf '%s' "$example" | ./target/debug/jfp-verify --call-id call-001 \
+                  --traces examples/traces.json > /dev/null 2>&1 || code=$?
+                if [ "$code" -eq 1 ]; then
+                  echo "model_prompt.md example rejected: $example"
+                  exit 1
+                fi
+              done
       - name: Validate example frames against the JSON Schema
         run: |
           # Runner Python is externally managed, so use a virtualenv.

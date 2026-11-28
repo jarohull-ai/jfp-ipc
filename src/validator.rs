@@ -167,6 +167,7 @@ pub fn validate_frame(
     let response = Response::deserialize(&mut de).map_err(|e| ContractError::Malformed {
         line: e.line(),
         column: e.column(),
+        reason: safe_reason(&e),
     })?;
     de.end().map_err(|_| ContractError::TrailingContent)?;
 
@@ -330,7 +331,54 @@ fn read_string(text: &str, start: usize) -> Result<(&str, usize), ContractError>
     Err(ContractError::Malformed {
         line: 0,
         column: start,
+        reason: "unterminated string".into(),
     })
+}
+
+/// Field names defined by JFP-IPC/0.2. Only these may appear in an error.
+const FRAME_FIELDS: &[&str] = &[
+    "protocol",
+    "direction",
+    "call_id",
+    "execution_status",
+    "content_status",
+    "result",
+    "block_reason",
+    "tool_trace_refs",
+    "related_refs",
+];
+
+/// Turns a serde error into a reason that is safe to print. serde quotes
+/// unknown field names, unknown enum values and wrong-typed values from the
+/// input, which could carry injected text, so those parts are dropped.
+fn safe_reason(error: &serde_json::Error) -> String {
+    use serde_json::error::Category;
+    match error.classify() {
+        Category::Eof => return "unexpected end of input".into(),
+        Category::Syntax => return "invalid JSON syntax".into(),
+        Category::Io => return "read error".into(),
+        Category::Data => {}
+    }
+    let message = error.to_string();
+    if let Some(rest) = message.strip_prefix("missing field `") {
+        let field = rest.split('`').next().unwrap_or("");
+        return match FRAME_FIELDS.iter().find(|f| **f == field) {
+            Some(f) => format!("missing required field `{f}`"),
+            None => "missing required field".into(),
+        };
+    }
+    if message.starts_with("unknown field") {
+        return "unknown field (not part of JFP-IPC/0.2)".into();
+    }
+    if message.starts_with("unknown variant") {
+        return "invalid value for an enum field (check execution_status, \
+                content_status and block_reason)"
+            .into();
+    }
+    if message.starts_with("invalid type") {
+        return "a field has the wrong JSON type".into();
+    }
+    "frame does not match JFP-IPC/0.2".into()
 }
 
 fn next_non_ws(bytes: &[u8], from: usize) -> Option<u8> {

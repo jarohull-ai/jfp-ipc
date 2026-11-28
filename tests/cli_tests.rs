@@ -142,3 +142,19 @@ fn tampered_audit_log_is_detected_and_not_extended() {
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(fs::read_to_string(&log).expect("read log"), before);
 }
+
+#[test]
+fn live_model_mistake_reports_the_missing_field() {
+    let dir = temp_dir("live");
+    let frame = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/invalid/live_model_blocked.json"),
+    )
+    .expect("read fixture");
+    let out = run(&dir, &[], &frame);
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("missing required field `content_status`"),
+        "{stderr}"
+    );
+}

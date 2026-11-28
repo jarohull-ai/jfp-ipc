@@ -22,10 +22,15 @@ pub enum ContractError {
     /// cannot be bypassed by writing `"a"` instead of `"a"`.
     #[error("object key contains escape sequences")]
     EscapedKey,
-    /// The frame is not valid UTF-8, not valid JSON for the schema, or has
-    /// trailing content. Only the position of the failure is reported.
-    #[error("malformed frame at line {line}, column {column}")]
-    Malformed { line: usize, column: usize },
+    /// The frame is not valid JSON or does not fit the frame type. `reason`
+    /// is built only from fixed text and field names defined by the
+    /// protocol, never from the frame's own bytes.
+    #[error("malformed frame at line {line}, column {column}: {reason}")]
+    Malformed {
+        line: usize,
+        column: usize,
+        reason: String,
+    },
     /// The frame is not valid UTF-8.
     #[error("frame is not valid UTF-8")]
     InvalidUtf8,

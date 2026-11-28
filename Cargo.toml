@@ -1,6 +1,6 @@
 [package]
 name = "jfp-ipc"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 description = "Deterministic IPC and trust boundary for untrusted LLM output (JFP-IPC/0.2)"

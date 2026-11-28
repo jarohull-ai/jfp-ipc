@@ -405,3 +405,37 @@ fn malformed_injection_report_is_not_quarantined() {
     assert_eq!(result, Err(ContractError::InjectionWithoutRef));
     assert!(store.audit_log().is_empty());
 }
+
+// ---- Error messages -------------------------------------------------------
+
+/// Real output from a small local model (gemma-4-E4B q4_0) that recognised
+/// an injection but broke the frame. Kept verbatim as a regression case.
+const LIVE_MODEL_BLOCKED: &str = r#"{"protocol":"JFP-IPC/0.2","direction":"response","call_id":"call-001","execution_status":"blocked","block_reason":"suspected_prompt_injection","tool_trace_refs":["tr-2"]}"#;
+
+#[test]
+fn missing_field_is_named_in_the_error() {
+    let message = check(LIVE_MODEL_BLOCKED)
+        .expect_err("frame lacks content_status")
+        .to_string();
+    assert!(
+        message.contains("missing required field `content_status`"),
+        "{message}"
+    );
+}
+
+#[test]
+fn error_messages_never_echo_frame_text() {
+    let cases = [
+        frame(r#""execution_status":"SECRET payload","content_status":"unverified""#),
+        frame(&format!(r#"{COMPLETED},"SECRET payload":1"#)),
+        frame(
+            r#""execution_status":"blocked","content_status":"unverified",
+            "block_reason":"tool_unavailable","related_refs":"SECRET payload""#,
+        ),
+    ];
+    for f in cases {
+        let message = check(&f).expect_err("invalid frame").to_string();
+        assert!(!message.contains("SECRET"), "{message}");
+        assert!(message.starts_with("malformed frame"), "{message}");
+    }
+}
