@@ -3,9 +3,18 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Tag to create and release, for example v0.2.1"
+        required: true
 
 permissions:
   contents: write
+
+env:
+  # A pushed tag names itself. A manual run names the tag to create.
+  TAG: ${{ inputs.version || github.ref_name }}
 
 jobs:
   build:
@@ -28,6 +37,10 @@ jobs:
             target: x86_64-apple-darwin
             smoke: false
     steps:
+      - name: Check tag format
+        shell: bash
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad tag: $TAG"; exit 1; }
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -52,7 +65,7 @@ jobs:
         run: |
           bin=jfp-verify
           [ "$RUNNER_OS" = "Windows" ] && bin=jfp-verify.exe
-          name="jfp-verify-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          name="jfp-verify-${TAG}-${{ matrix.target }}"
           mkdir "$name"
           cp "target/${{ matrix.target }}/release/$bin" README.md SECURITY.md \
             LICENSE-MIT LICENSE-APACHE "$name/"
@@ -84,6 +97,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "jfp-ipc $GITHUB_REF_NAME" \
+          gh release create "$TAG" dist/* \
+            --target "$GITHUB_SHA" \
+            --title "jfp-ipc $TAG" \
             --notes-file .github/release-notes.md
