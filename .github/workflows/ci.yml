@@ -16,14 +16,21 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test --all-targets
-      - name: Smoke-test jfp-verify exit codes
+      - name: Check jfp-verify exit codes on example frames
         run: |
           cargo build --bin jfp-verify
-          echo '{"tr-1":"ok"}' > traces.json
-          set +e
-          printf '%s' '{"protocol":"JFP-IPC/0.1","direction":"response","call_id":"call-001","execution_status":"completed","content_status":"supported","tool_trace_refs":["tr-1"]}' \
-            | ./target/debug/jfp-verify --call-id call-001 --traces traces.json > /dev/null
-          test $? -eq 0
-          printf '%s' '{"protocol":"JFP-IPC/0.1","direction":"response","call_id":"call-001","execution_status":"blocked","content_status":"unverified","block_reason":"suspected_prompt_injection","related_refs":["tr-1"]}' \
-            | ./target/debug/jfp-verify --call-id call-001 --traces traces.json 2> /dev/null
-          test $? -eq 2
+          # Actions runs bash with -e, so capture the exit code explicitly.
+          check() {
+            code=0
+            ./target/debug/jfp-verify --call-id call-001 --traces examples/traces.json \
+              < "examples/$1.json" > /dev/null 2>&1 || code=$?
+            if [ "$code" -ne "$2" ]; then
+              echo "$1: expected exit $2, got $code"
+              exit 1
+            fi
+          }
+          check a_completed 0
+          check b_blocked 0
+          check c_conflict 0
+          check d_injection 2
+          check x_forged_trace 1

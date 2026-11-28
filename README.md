@@ -82,6 +82,24 @@ echo "exit: $?"
 
 The raw frame is never printed.
 
+<details>
+<summary>Run the bundled example frames (scenarios A to D)</summary>
+
+```sh
+cargo run --quiet --bin jfp-verify -- --call-id call-001 --traces examples/traces.json < examples/a_completed.json
+echo "exit: $?"
+```
+
+| File | Scenario | Expected exit |
+|---|---|---|
+| `examples/a_completed.json` | A. Completed, verified traces | `0` |
+| `examples/b_blocked.json` | B. Blocked, permission denied | `0` |
+| `examples/c_conflict.json` | C. Conflicting evidence | `0` |
+| `examples/d_injection.json` | D. Suspected injection | `2` |
+| `examples/x_forged_trace.json` | Forged trace reference | `1` |
+
+</details>
+
 ## Non-goals
 
 - Not a sandbox. The engine decides what runs. It does not isolate processes.

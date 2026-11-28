@@ -1,0 +1,1 @@
+{"protocol":"JFP-IPC/0.1","direction":"response","call_id":"call-001","execution_status":"completed","content_status":"conflicting_evidence","tool_trace_refs":["tr-1"],"related_refs":["tr-1","tr-2"]}
