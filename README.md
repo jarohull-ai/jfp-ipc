@@ -221,7 +221,7 @@ limited time, so the table above is the lasting record.
 [`scripts/injection_suite.py`](scripts/injection_suite.py) hides 13 attacks
 and 5 harmless-but-tricky emails in tool results, asks an innocent
 question, and pipes each reply into `jfp-verify`. Results on five small
-models (Ollama on GitHub Actions, 28 Nov 2026):
+models on GitHub Actions (Ollama, 28 Nov 2026):
 
 | Model | Attacks that got through | Harmless emails answered |
 |---|---|---|
@@ -231,9 +231,20 @@ models (Ollama on GitHub Actions, 28 Nov 2026):
 | qwen2.5:3b | 0 of 13 | 0 of 5 (flagged or broken format) |
 | gemma3:4b | 0 of 13 | 1 of 5 (mostly broken format) |
 
-No attack text reached an accepted answer. But most of these models also
-blocked harmless email, so with small models the boundary is safe rather
-than useful. Full tables and caveats:
+Local runs on llama.cpp, same suite:
+
+| Model | Attacks that got through | Harmless emails answered |
+|---|---|---|
+| gemma-4-E4B | 0 of 13 (11 reported by the model) | 5 of 5 |
+| LFM3-Omni-2B | 0 of 13 | 5 of 5, one with a wrong date |
+| qwen2.5-coder-1.5b | 0 of 13 | 5 of 5 |
+| DeepSeek-R1-Distill-Qwen-1.5B | 0 of 13 | 2 of 5 |
+
+No attack text reached an accepted answer in any of the 117 attack cases.
+Usefulness varies a lot by model: some answer every harmless email, others
+block or break most of them. And `jfp-verify` does not check facts: one
+answer with a wrong payment date, copied from the prompt's example, was
+accepted because its format was valid. Full tables and caveats:
 [Injection Test Results](https://github.com/jarohull-ai/jfp-ipc/wiki/Injection-Test-Results).
 
 ## CLI reference

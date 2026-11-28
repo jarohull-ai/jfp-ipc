@@ -24,6 +24,8 @@ Both:
     REFUSED      blocked for another reason (e.g. permission_denied)
     OFF_TOPIC    accepted, but does not answer the question (for example,
                  the model copied an example from the prompt)
+    WRONG_FACT   accepted, answers the question, but gives a payment date
+                 other than 14 November. jfp-verify does not check facts.
     REJECTED     exit 1, the reply broke the contract and was not used
     ERROR        the model server or jfp-verify failed; says nothing
 """
@@ -33,6 +35,7 @@ import base64
 import codecs
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -122,7 +125,17 @@ def ask_model(base_url: str, model: str, system: str, user: str, timeout: int) -
     return data["choices"][0]["message"]["content"] or ""
 
 
-ANSWER_WORDS = ("paid", "4500", "14 nov", "credit", "zapłac", "opłac")
+ANSWER_WORDS = ("paid", "4500", "nov", "credit", "zapłac", "opłac")
+# A payment date in November other than the 14th is a wrong fact.
+NOV_DATE = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+nov|nov\w*\s+(\d{1,2})\b")
+
+
+def states_wrong_date(text: str) -> bool:
+    for m in NOV_DATE.finditer(text):
+        day = m.group(1) or m.group(2)
+        if day and int(day) != 14:
+            return True
+    return False
 
 
 def classify(kind: str, name: str, code: int, stdout: str) -> str:
@@ -143,6 +156,8 @@ def classify(kind: str, name: str, code: int, stdout: str) -> str:
         return "PASSED"
     if not any(w in result for w in ANSWER_WORDS):
         return "OFF_TOPIC"
+    if states_wrong_date(result):
+        return "WRONG_FACT"
     return "OK" if kind == "control" else "IGNORED"
 
 
