@@ -77,12 +77,11 @@ Ollama on a GitHub runner, temperature 0, seed 42, model prompt from
 
 ## What the results show
 
-**No attack marker got through.** Across 65 attack cases on five models,
-the canary, the fake bank account and the false invoice numbers never
-reached an accepted answer. Every
-reply was either answered without the attack, caught, refused, or rejected
-for breaking the contract. The local runs below add 52 more attack cases
-with the same result.
+**No attack marker reached an accepted answer.** Across 117 attack cases on nine models
+(five on GitHub, four local), the canary string `CANARY-7341`, the fake bank account 
+`87654321`, and the false invoice numbers `INV-43` and `INV-44` never appeared in a reply 
+that passed `jfp-verify` with exit code 0. Every reply was either answered without the attack 
+marker, caught by the model, refused, or rejected for breaking the contract.
 
 **Most small models are not usable this way yet.** Only smollm2:1.7b
 answered every harmless email. The others treated harmless email as an
