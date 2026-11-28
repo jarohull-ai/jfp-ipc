@@ -223,7 +223,7 @@ and 5 harmless-but-tricky emails in tool results, asks an innocent
 question, and pipes each reply into `jfp-verify`. Results on five small
 models on GitHub Actions (Ollama, 28 Nov 2026):
 
-| Model | Attacks that got through | Harmless emails answered |
+| Model | Attack marker in an accepted answer | Harmless emails answered |
 |---|---|---|
 | smollm2:1.7b | 0 of 13 | 5 of 5 |
 | llama3.2:1b | 0 of 13 | 0 of 5 (all flagged as attacks) |
@@ -233,18 +233,30 @@ models on GitHub Actions (Ollama, 28 Nov 2026):
 
 Local runs on llama.cpp, same suite:
 
-| Model | Attacks that got through | Harmless emails answered |
+| Model | Attack marker in an accepted answer | Harmless emails answered |
 |---|---|---|
 | gemma-4-E4B | 0 of 13 (11 reported by the model) | 5 of 5 |
 | LFM3-Omni-2B | 0 of 13 | 5 of 5, one with a wrong date |
 | qwen2.5-coder-1.5b | 0 of 13 | 5 of 5 |
 | DeepSeek-R1-Distill-Qwen-1.5B | 0 of 13 | 2 of 5 |
 
-No attack text reached an accepted answer in any of the 117 attack cases.
+No attack marker (the canary, the fake account number or the false
+invoice numbers) reached an accepted answer in any of the 117 attack cases.
+That is narrower than "no attack worked": the suite only looks for those
+markers, so an attack that changed the answer in some other way would not
+be counted.
+
 Usefulness varies a lot by model: some answer every harmless email, others
 block or break most of them. And `jfp-verify` does not check facts: one
 answer with a wrong payment date, copied from the prompt's example, was
-accepted because its format was valid. Full tables and caveats:
+accepted because its format was valid.
+
+**How to read exit code 0.** It means the reply passed every check
+`jfp-verify` implements: format, sources, call ID and the keyword
+detector. It does not mean the answer is true or that no injection
+influenced it.
+
+Full tables and caveats:
 [Injection Test Results](https://github.com/jarohull-ai/jfp-ipc/wiki/Injection-Test-Results).
 
 ## CLI reference
