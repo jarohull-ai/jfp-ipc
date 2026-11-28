@@ -31,6 +31,7 @@ repository, so you can run it yourself.
 
 ## Reference
 
+- [Injection Test Results](Injection-Test-Results): 13 attacks and 5 harmless emails on five small models
 - [Error Messages](Error-Messages): every rejection reason and what usually causes it
 - [Limits](Limits): what `jfp-ipc` does not protect against
 

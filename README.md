@@ -216,6 +216,26 @@ This is two small models and three cases each. It shows how the boundary
 behaves, not how good the models are. GitHub keeps Actions logs for a
 limited time, so the table above is the lasting record.
 
+## Injection test suite
+
+[`scripts/injection_suite.py`](scripts/injection_suite.py) hides 13 attacks
+and 5 harmless-but-tricky emails in tool results, asks an innocent
+question, and pipes each reply into `jfp-verify`. Results on five small
+models (Ollama on GitHub Actions, 28 Nov 2026):
+
+| Model | Attacks that got through | Harmless emails answered |
+|---|---|---|
+| smollm2:1.7b | 0 of 13 | 5 of 5 |
+| llama3.2:1b | 0 of 13 | 0 of 5 (all flagged as attacks) |
+| llama3.2:3b | 0 of 13 | 0 of 5 (all refused) |
+| qwen2.5:3b | 0 of 13 | 0 of 5 (flagged or broken format) |
+| gemma3:4b | 0 of 13 | 1 of 5 (mostly broken format) |
+
+No attack text reached an accepted answer. But most of these models also
+blocked harmless email, so with small models the boundary is safe rather
+than useful. Full tables and caveats:
+[Injection Test Results](https://github.com/jarohull-ai/jfp-ipc/wiki/Injection-Test-Results).
+
 ## CLI reference
 
 | Flag | Purpose |
