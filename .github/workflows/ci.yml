@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --all-targets
+      - name: Smoke-test jfp-verify exit codes
+        run: |
+          cargo build --bin jfp-verify
+          echo '{"tr-1":"ok"}' > traces.json
+          set +e
+          printf '%s' '{"protocol":"JFP-IPC/0.1","direction":"response","call_id":"call-001","execution_status":"completed","content_status":"supported","tool_trace_refs":["tr-1"]}' \
+            | ./target/debug/jfp-verify --call-id call-001 --traces traces.json > /dev/null
+          test $? -eq 0
+          printf '%s' '{"protocol":"JFP-IPC/0.1","direction":"response","call_id":"call-001","execution_status":"blocked","content_status":"unverified","block_reason":"suspected_prompt_injection","related_refs":["tr-1"]}' \
+            | ./target/debug/jfp-verify --call-id call-001 --traces traces.json 2> /dev/null
+          test $? -eq 2

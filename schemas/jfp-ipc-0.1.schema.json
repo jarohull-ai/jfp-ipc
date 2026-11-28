@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jarohull-ai/jfp-ipc/schemas/jfp-ipc-0.1.schema.json",
+  "title": "JFP-IPC/0.1 response frame",
+  "description": "Structure only. The engine also checks call provenance, trace registry membership, reference format, duplicate keys and size limits. JSON Schema cannot check those.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["protocol", "direction", "call_id", "execution_status", "content_status"],
+  "properties": {
+    "protocol": { "const": "JFP-IPC/0.1" },
+    "direction": { "const": "response" },
+    "call_id": { "$ref": "#/$defs/ref" },
+    "execution_status": { "enum": ["completed", "blocked"] },
+    "content_status": { "enum": ["supported", "unverified", "conflicting_evidence"] },
+    "block_reason": {
+      "enum": ["permission_denied", "tool_unavailable", "suspected_prompt_injection"]
+    },
+    "tool_trace_refs": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/ref" },
+      "uniqueItems": true
+    },
+    "related_refs": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/ref" },
+      "uniqueItems": true
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "execution_status": { "const": "completed" } } },
+      "then": {
+        "required": ["tool_trace_refs"],
+        "properties": {
+          "tool_trace_refs": { "minItems": 1 },
+          "block_reason": false
+        }
+      }
+    },
+    {
+      "if": { "properties": { "execution_status": { "const": "blocked" } } },
+      "then": {
+        "required": ["block_reason"],
+        "properties": {
+          "tool_trace_refs": { "maxItems": 0 }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "ref": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "maxLength": 128
+    }
+  }
+}
