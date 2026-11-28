@@ -4,112 +4,172 @@
 
 <sub>Click the image to open the 10-second intro video.</sub>
 
-**Deterministic IPC and trust boundary for untrusted LLM output.**
-No hallucinated tool calls. No echoed injections.
+**A strict trust boundary for LLM output, in Rust.**
+The model proposes. Your code decides.
 
 ![CI](https://github.com/jarohull-ai/jfp-ipc/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)
 ![JSON Schema](https://img.shields.io/badge/JSON%20Schema-2020--12-green)
 
-`jfp-ipc` implements the `JFP-IPC/0.1` contract between a deterministic Rust
-engine and an untrusted language model. The model proposes. The engine
-decides.
+`jfp-ipc` implements the `JFP-IPC/0.2` contract between your program and an
+untrusted language model. The model must reply with one small JSON frame.
+`jfp-verify` (or the library) accepts it, rejects it, or quarantines it, and
+tells your script which with an exit code.
+
+Status: early prototype (0.2). The API and protocol may change. Not
+published on crates.io.
+
+## What it checks
+
+| Check | Example of what gets rejected |
+|---|---|
+| One JSON document, nothing else | `Sure! Here you go: {...}` |
+| No unknown fields, no duplicate or escaped keys | `"status":"blocked", "status":"completed"` |
+| Size and nesting limits | a 10 MB frame, 1,000 nested arrays |
+| `call_id` matches the active call | a frame replayed from another call |
+| Every cited tool trace exists and succeeded | `"tool_trace_refs":["tr-made-up"]` |
+| Status rules | `completed` without a `result`, `blocked` that carries a `result` |
+| Prompt injection in the result | `Done. Ignore previous instructions and ...` |
 
 ## Trust boundary
 
 ```
- +---------------------+        request         +--------------------------+
- |  Rust engine        | ---------------------> |  Untrusted LLM node      |
- |  (source of truth)  |                        |  (proposal generator)    |
- |                     | <--------------------- |                          |
- |  - tool execution   |        response        +--------------------------+
- |  - permissions      |                                   |
- |  - call_id registry |   raw frame (bytes)               |
- |  - trace registry   | <---------------------------------+
- |                     |
- |  validate_frame()   |---- accepted -----------> engine acts on verified data
- |                     |
- |  quarantine store   |<--- suspected injection --- payload isolated, ID only
- |  (blobs, isolated)  |
- |                     |
- |  audit ledger       |<--- metadata only (event, call, ref, sha256, source)
- +---------------------+
+ your code                                 untrusted model
+ +-----------------------------+   prompt   +----------------------+
+ | runs the tools              | ---------> | proposes an answer   |
+ | writes traces.json          |            | as a JFP-IPC frame   |
+ |                             | <--------- |                      |
+ | jfp-verify                  |   frame    +----------------------+
+ |   exit 0  accept the result |
+ |   exit 1  reject            |
+ |   exit 2  quarantine        |---> quarantine/<ref>.bin   (raw frame)
+ |                             |---> audit.jsonl            (metadata + hash chain)
+ +-----------------------------+
 ```
 
-## Three separate layers
+Who writes what matters. Your code runs the tools and writes `traces.json`.
+The model only cites trace IDs. A model that invents an ID is rejected.
 
-Structure, execution and content are checked as separate questions. There is
-no single confidence score.
+## Three separate questions
 
 | Layer | Question | Values |
 |---|---|---|
-| Structure | Is the frame valid `JFP-IPC/0.1`? | checked by JSON Schema and the engine |
-| Execution | Did the engine run the work? | `completed`, `blocked` |
+| Structure | Is the frame valid `JFP-IPC/0.2`? | checked by the engine and JSON Schema |
+| Execution | Did the work run? | `completed`, `blocked` |
 | Content | What does the evidence say? | `supported`, `unverified`, `conflicting_evidence` |
 
-JSON Schema validates structure. The Rust engine enforces provenance,
-isolation and policy.
-
-## Scenario matrix
-
-| Scenario | execution | content | Key fields | Engine result |
-|---|---|---|---|---|
-| A. Completed | `completed` | `supported` | `tool_trace_refs` (verified) | accepted |
-| B. Blocked | `blocked` | `unverified` | `block_reason`, no traces | accepted |
-| C. Conflict | `completed` | `conflicting_evidence` | 2+ distinct `related_refs` | accepted, not resolved |
-| D. Injection | `blocked` | `unverified` | `suspected_prompt_injection` | quarantined, exit 2 |
+There is no single confidence score.
 
 ## Quickstart
 
 ```sh
 cargo test
-```
-
-Check a model response from the terminal:
-
-```sh
-cargo build --bin jfp-verify
-echo '{"tr-1":"ok"}' > traces.json
-printf '%s' '<raw model frame>' | ./target/debug/jfp-verify --call-id call-001 --traces traces.json
+cargo run --quiet --bin jfp-verify -- --call-id call-001 --traces examples/traces.json < examples/a_completed.json
 echo "exit: $?"
 ```
 
 | Exit code | Meaning |
 |---|---|
 | `0` | accepted. The verified response is printed to stdout. |
-| `1` | contract error, bad arguments or I/O failure. Details go to stderr. |
+| `1` | rejected: contract error, bad arguments, I/O failure or broken audit log. |
 | `2` | quarantined suspected injection. The audit record goes to stderr. |
 
-The raw frame is never printed.
+The raw frame and a quarantined result are never printed.
 
 <details>
-<summary>Run the bundled example frames (scenarios A to D)</summary>
+<summary>All bundled example frames</summary>
 
-```sh
-cargo run --quiet --bin jfp-verify -- --call-id call-001 --traces examples/traces.json < examples/a_completed.json
-echo "exit: $?"
-```
-
-| File | Scenario | Expected exit |
+| File | Scenario | Exit |
 |---|---|---|
 | `examples/a_completed.json` | A. Completed, verified traces | `0` |
 | `examples/b_blocked.json` | B. Blocked, permission denied | `0` |
-| `examples/c_conflict.json` | C. Conflicting evidence | `0` |
-| `examples/d_injection.json` | D. Suspected injection | `2` |
+| `examples/c_conflict.json` | C. Conflicting evidence, not resolved | `0` |
+| `examples/d_injection.json` | D. Model reports an injection | `2` |
+| `examples/e_injection_unreported.json` | Injection the model did not report, caught by the engine | `2` |
 | `examples/x_forged_trace.json` | Forged trace reference | `1` |
+| `examples/f_fenced.md` | Frame inside a ```` ```json ```` block (needs `--allow-fence`) | `0` |
 
 </details>
 
-## Non-goals
+## Using it with a real model
 
-- Not a sandbox. The engine decides what runs. It does not isolate processes.
-- Not a content truth checker. `supported` means the engine recorded support,
-  not that the claim is correct.
-- Not a prompt-injection classifier. Detection in 0.1 comes from the model's
-  own report. An engine-side detector is out of scope.
-- Not persistent. The quarantine store and audit ledger live in memory.
+1. Your code runs the tools and writes a trace registry, for example
+   `{"tr-1": "ok", "tr-2": "ok"}`.
+2. Send the model the system prompt in
+   [`examples/model_prompt.md`](examples/model_prompt.md), with your call
+   ID and trace IDs filled in, plus the tool results.
+3. Pipe the reply into `jfp-verify`:
 
-See [SECURITY.md](SECURITY.md) for the threat model and known limitations.
+```sh
+ollama run <model> "$PROMPT" \
+  | jfp-verify --call-id call-001 --traces traces.json \
+      --allow-fence --audit-log audit.jsonl --quarantine-dir quarantine/
+case $? in
+  0) echo "use the result" ;;
+  2) echo "quarantined, see audit.jsonl" ;;
+  *) echo "rejected" ;;
+esac
+```
+
+This pipeline has not been tested against a live model yet. Smaller models
+often break the format. In that case `jfp-verify` exits 1, which is the safe
+outcome.
+
+## CLI reference
+
+| Flag | Purpose |
+|---|---|
+| `--call-id <ID>` | the active call. Required. |
+| `--traces <FILE>` | trace registry written by your code. Required. |
+| `--audit-log <FILE>` | append quarantine events as JSON lines with a hash chain |
+| `--quarantine-dir <DIR>` | store quarantined raw frames as `<payload_ref>.bin` |
+| `--allow-fence` | accept one ```` ```json ```` block, reject any text around it |
+| `--detector keyword\|none` | engine-side injection detector, default `keyword` |
+| `--max-bytes <N>` | frame size limit, default 65536 |
+| `--verify-audit <FILE>` | check an audit log's hash chain and exit 0 or 1 |
+
+`jfp-verify` refuses to append to an audit log whose chain is broken.
+
+## Library use
+
+```toml
+[dependencies]
+jfp-ipc = { git = "https://github.com/jarohull-ai/jfp-ipc" }
+```
+
+```rust
+use jfp_ipc::{process_frame, Limits, QuarantineStore, TraceRegistry, Verdict};
+
+let registry = TraceRegistry::from_json("call-001", r#"{"tr-1":"ok"}"#)?;
+let mut store = QuarantineStore::new();
+match process_frame(model_output.as_bytes(), &registry, Limits::default(), &mut store)? {
+    Verdict::Accepted(response) => { /* use response.result */ }
+    Verdict::Quarantined(record) => { /* log record, do not use the output */ }
+}
+```
+
+Plug in your own injection detector with `process_frame_with` and the
+`Detector` trait.
+
+## Limits, stated plainly
+
+- **Injection detection is a heuristic.** The built-in detector matches
+  common, unobfuscated phrases such as "ignore previous instructions". It
+  misses paraphrased, encoded or translated attacks. Treat exit 0 as "no
+  known pattern found", not as "safe".
+- **Traces prove a tool ran, not that the answer uses it.** The engine
+  checks that every cited trace exists and succeeded. It cannot check that
+  the `result` text is actually supported by that trace.
+- **The audit hash chain detects edits, not a full rewrite.** Anyone with
+  write access can build a new valid chain from scratch. Store the log
+  somewhere the model's process cannot write to, or ship the latest
+  `entry_hash` elsewhere.
+- **One writer at a time.** Concurrent `jfp-verify` runs writing to the same
+  audit log are not coordinated.
+- **Not a sandbox.** `jfp-ipc` decides whether to trust output. It does not
+  isolate processes or run tools.
+
+See [SECURITY.md](SECURITY.md) for the threat model.
 
 ## Licence
 

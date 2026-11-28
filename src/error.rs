@@ -53,6 +53,18 @@ pub enum ContractError {
     /// A completed response must cite at least one tool trace.
     #[error("completed response must cite at least one tool trace")]
     CompletedWithoutTrace,
+    /// A completed response must carry a non-empty result.
+    #[error("completed response must carry a non-empty result")]
+    CompletedWithoutResult,
+    /// A blocked response must not carry a result.
+    #[error("blocked response must not carry a result")]
+    BlockedWithResult,
+    /// The result is longer than the configured limit.
+    #[error("result is {len} bytes, limit is {max}")]
+    ResultTooLong { len: usize, max: usize },
+    /// The model output is wrapped in text or more than one code fence.
+    #[error("output is not a single fenced JSON block")]
+    BadFence,
     /// A completed response must not carry a block reason.
     #[error("completed response must not carry a block_reason")]
     CompletedWithBlockReason,

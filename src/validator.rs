@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
 
+use crate::detector::{Detector, KeywordDetector};
 use crate::error::ContractError;
 use crate::quarantine::{AuditRecord, QuarantineStore, SignalSource};
 use crate::types::{BlockReason, ContentStatus, ExecutionStatus, Response, PROTOCOL};
@@ -18,6 +19,7 @@ use crate::types::{BlockReason, ContentStatus, ExecutionStatus, Response, PROTOC
 pub struct Limits {
     pub max_bytes: usize,
     pub max_depth: usize,
+    pub max_result_bytes: usize,
 }
 
 impl Default for Limits {
@@ -25,6 +27,7 @@ impl Default for Limits {
         Self {
             max_bytes: 64 * 1024,
             max_depth: 32,
+            max_result_bytes: 32 * 1024,
         }
     }
 }
@@ -56,6 +59,8 @@ impl TraceRegistry {
     /// Builds a registry from a JSON object such as
     /// `{"tr-1": "ok", "tr-2": "failed"}`.
     pub fn from_json(call_id: &str, json: &str) -> Result<Self, ContractError> {
+        validate_ref(call_id)
+            .map_err(|_| ContractError::Registry("call_id has an invalid format".into()))?;
         let traces: HashMap<String, TraceOutcome> =
             serde_json::from_str(json).map_err(|e| ContractError::Registry(e.to_string()))?;
         for trace_ref in traces.keys() {
@@ -75,28 +80,72 @@ impl TraceRegistry {
 pub enum Verdict {
     /// The frame passed every check. The engine may act on it.
     Accepted(Response),
-    /// The model reported a suspected injection. The raw bytes were moved
-    /// to quarantine, and only the audit record is returned.
+    /// The frame was quarantined, either because the model reported a
+    /// suspected injection or because the engine's detector flagged the
+    /// result. Only the audit record is returned. The result is not.
     Quarantined(AuditRecord),
 }
 
-/// Validates a frame and quarantines any reported injection.
-///
-/// Malformed frames return `Err` and are never quarantined. Quarantine is
-/// reserved for frames the contract accepts but that the model itself marked
-/// as suspected injection.
+/// Validates a frame with the built-in [`KeywordDetector`] and quarantines
+/// any suspected injection.
 pub fn process_frame(
     raw: &[u8],
     registry: &TraceRegistry,
     limits: Limits,
     store: &mut QuarantineStore,
 ) -> Result<Verdict, ContractError> {
+    process_frame_with(raw, registry, limits, store, &KeywordDetector::default())
+}
+
+/// Validates a frame and quarantines it if the model reported a suspected
+/// injection or `detector` flags its result.
+///
+/// Malformed frames return `Err` and are never quarantined, so the store
+/// only holds frames that passed the contract.
+pub fn process_frame_with(
+    raw: &[u8],
+    registry: &TraceRegistry,
+    limits: Limits,
+    store: &mut QuarantineStore,
+    detector: &dyn Detector,
+) -> Result<Verdict, ContractError> {
     let response = validate_frame(raw, registry, limits)?;
     if response.block_reason == Some(BlockReason::SuspectedPromptInjection) {
         let record = store.quarantine(&response.call_id, raw, SignalSource::ModelReport);
         return Ok(Verdict::Quarantined(record));
     }
+    if let Some(result) = &response.result {
+        if detector.is_suspicious(result) {
+            let record = store.quarantine(&response.call_id, raw, SignalSource::EngineDetector);
+            return Ok(Verdict::Quarantined(record));
+        }
+    }
     Ok(Verdict::Accepted(response))
+}
+
+/// Strips one Markdown code fence around the model output, as models often
+/// wrap JSON in ```` ```json ... ``` ````. Text outside the fence is rejected.
+/// Input without a fence is returned unchanged.
+pub fn strip_code_fence(raw: &[u8]) -> Result<&[u8], ContractError> {
+    let text = std::str::from_utf8(raw).map_err(|_| ContractError::InvalidUtf8)?;
+    let trimmed = text.trim();
+    let Some(after_open) = trimmed.strip_prefix("```") else {
+        return Ok(raw);
+    };
+    // The opening line may name a language, for example "```json".
+    let (tag, body) = after_open.split_once('\n').ok_or(ContractError::BadFence)?;
+    let tag = tag.trim();
+    if !(tag.is_empty() || tag.eq_ignore_ascii_case("json")) {
+        return Err(ContractError::BadFence);
+    }
+    let inner = body
+        .trim_end()
+        .strip_suffix("```")
+        .ok_or(ContractError::BadFence)?;
+    if inner.contains("```") {
+        return Err(ContractError::BadFence);
+    }
+    Ok(inner.trim().as_bytes())
 }
 
 /// Parses and validates one frame. Does not quarantine.
@@ -121,11 +170,15 @@ pub fn validate_frame(
     })?;
     de.end().map_err(|_| ContractError::TrailingContent)?;
 
-    check_semantics(&response, registry)?;
+    check_semantics(&response, registry, limits)?;
     Ok(response)
 }
 
-fn check_semantics(response: &Response, registry: &TraceRegistry) -> Result<(), ContractError> {
+fn check_semantics(
+    response: &Response,
+    registry: &TraceRegistry,
+    limits: Limits,
+) -> Result<(), ContractError> {
     if response.protocol != PROTOCOL {
         return Err(ContractError::WrongProtocol);
     }
@@ -143,10 +196,23 @@ fn check_semantics(response: &Response, registry: &TraceRegistry) -> Result<(), 
         validate_ref(reference)?;
     }
 
+    if let Some(result) = &response.result {
+        if result.len() > limits.max_result_bytes {
+            return Err(ContractError::ResultTooLong {
+                len: result.len(),
+                max: limits.max_result_bytes,
+            });
+        }
+    }
+
     match response.execution_status {
         ExecutionStatus::Completed => {
             if response.block_reason.is_some() {
                 return Err(ContractError::CompletedWithBlockReason);
+            }
+            match &response.result {
+                Some(r) if !r.trim().is_empty() => {}
+                _ => return Err(ContractError::CompletedWithoutResult),
             }
             if response.tool_trace_refs.is_empty() {
                 return Err(ContractError::CompletedWithoutTrace);
@@ -163,6 +229,9 @@ fn check_semantics(response: &Response, registry: &TraceRegistry) -> Result<(), 
             let reason = response
                 .block_reason
                 .ok_or(ContractError::BlockedWithoutReason)?;
+            if response.result.is_some() {
+                return Err(ContractError::BlockedWithResult);
+            }
             if !response.tool_trace_refs.is_empty() {
                 return Err(ContractError::BlockedWithTraces);
             }

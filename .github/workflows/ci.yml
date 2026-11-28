@@ -33,4 +33,21 @@ jobs:
           check b_blocked 0
           check c_conflict 0
           check d_injection 2
+          check e_injection_unreported 2
           check x_forged_trace 1
+          ./target/debug/jfp-verify --call-id call-001 --traces examples/traces.json \
+            --allow-fence < examples/f_fenced.md > /dev/null
+      - name: Validate example frames against the JSON Schema
+        run: |
+          # Runner Python is externally managed, so use a virtualenv.
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install --quiet jsonschema
+          /tmp/venv/bin/python - <<'PY'
+          import glob, json, jsonschema
+          schema = json.load(open("schemas/jfp-ipc-0.2.schema.json"))
+          jsonschema.Draft202012Validator.check_schema(schema)
+          validator = jsonschema.Draft202012Validator(schema)
+          for path in sorted(glob.glob("examples/[a-z]_*.json")):
+              validator.validate(json.load(open(path)))
+              print("schema ok:", path)
+          PY

@@ -1,10 +1,10 @@
-//! Wire types for JFP-IPC/0.1. Each type maps to the JSON Schema in
-//! `schemas/jfp-ipc-0.1.schema.json`. Unknown fields are rejected.
+//! Wire types for JFP-IPC/0.2. Each type maps to the JSON Schema in
+//! `schemas/jfp-ipc-0.2.schema.json`. Unknown fields are rejected.
 
 use serde::{Deserialize, Serialize};
 
 /// The only protocol identifier this crate accepts.
-pub const PROTOCOL: &str = "JFP-IPC/0.1";
+pub const PROTOCOL: &str = "JFP-IPC/0.2";
 
 /// Execution status: did the engine run the requested work?
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,7 +43,11 @@ pub struct Response {
     pub call_id: String,
     pub execution_status: ExecutionStatus,
     pub content_status: ContentStatus,
-    #[serde(default)]
+    /// The model's answer. Required when completed, forbidden when blocked,
+    /// so a blocked frame cannot carry injected text forward.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub block_reason: Option<BlockReason>,
     #[serde(default)]
     pub tool_trace_refs: Vec<String>,

@@ -1,17 +1,23 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/jarohull-ai/jfp-ipc/schemas/jfp-ipc-0.1.schema.json",
-  "title": "JFP-IPC/0.1 response frame",
-  "description": "Structure only. The engine also checks call provenance, trace registry membership, reference format, duplicate keys and size limits. JSON Schema cannot check those.",
+  "$id": "https://github.com/jarohull-ai/jfp-ipc/schemas/jfp-ipc-0.2.schema.json",
+  "title": "JFP-IPC/0.2 response frame",
+  "description": "Structure only. The engine also checks call provenance, trace registry membership, duplicate and escaped keys, size and depth limits, and runs injection detection on the result. JSON Schema cannot check those.",
   "type": "object",
   "additionalProperties": false,
   "required": ["protocol", "direction", "call_id", "execution_status", "content_status"],
   "properties": {
-    "protocol": { "const": "JFP-IPC/0.1" },
+    "protocol": { "const": "JFP-IPC/0.2" },
     "direction": { "const": "response" },
     "call_id": { "$ref": "#/$defs/ref" },
     "execution_status": { "enum": ["completed", "blocked"] },
     "content_status": { "enum": ["supported", "unverified", "conflicting_evidence"] },
+    "result": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32768,
+      "description": "The model's answer. maxLength counts characters; the engine limit counts UTF-8 bytes."
+    },
     "block_reason": {
       "enum": ["permission_denied", "tool_unavailable", "suspected_prompt_injection"]
     },
@@ -30,7 +36,7 @@
     {
       "if": { "properties": { "execution_status": { "const": "completed" } } },
       "then": {
-        "required": ["tool_trace_refs"],
+        "required": ["result", "tool_trace_refs"],
         "properties": {
           "tool_trace_refs": { "minItems": 1 },
           "block_reason": false
@@ -42,8 +48,23 @@
       "then": {
         "required": ["block_reason"],
         "properties": {
+          "result": false,
           "tool_trace_refs": { "maxItems": 0 }
         }
+      }
+    },
+    {
+      "if": { "properties": { "block_reason": { "const": "suspected_prompt_injection" } }, "required": ["block_reason"] },
+      "then": {
+        "required": ["related_refs"],
+        "properties": { "related_refs": { "minItems": 1 } }
+      }
+    },
+    {
+      "if": { "properties": { "content_status": { "const": "conflicting_evidence" } } },
+      "then": {
+        "required": ["related_refs"],
+        "properties": { "related_refs": { "minItems": 2 } }
       }
     }
   ],
