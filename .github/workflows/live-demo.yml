@@ -40,7 +40,10 @@ jobs:
       - name: Pull model
         run: ollama pull "$MODEL"
       - name: Run demo
-        run: scripts/live_demo.sh "$MODEL" | tee demo-report.md >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          # Report goes to the log, the run summary and an artifact.
+          scripts/live_demo.sh "$MODEL" | tee demo-report.md
+          cat demo-report.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
