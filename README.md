@@ -16,6 +16,8 @@ untrusted language model. The model must reply with one small JSON frame.
 `jfp-verify` (or the library) accepts it, rejects it, or quarantines it, and
 tells your script which with an exit code.
 
+Documentation and examples of use: see the [Wiki](https://github.com/jarohull-ai/jfp-ipc/wiki).
+
 Status: early prototype (0.2.1). The API and protocol may change. Not
 published on crates.io.
 

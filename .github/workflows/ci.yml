@@ -50,6 +50,23 @@ jobs:
                   exit 1
                 fi
               done
+      - name: Check the Python integration helper
+        run: |
+          export PATH="$PWD/target/debug:$PATH"
+          cd examples
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0, "integrations")
+          from jfp_check import verify
+          cases = {"a_completed.json": "accepted",
+                   "e_injection_unreported.json": "quarantined",
+                   "x_forged_trace.json": "rejected",
+                   "f_fenced.md": "accepted"}
+          for name, expected in cases.items():
+              got = verify(open(name).read(), "call-001", "traces.json").decision
+              assert got == expected, f"{name}: expected {expected}, got {got}"
+              print("ok:", name, got)
+          PY
       - name: Validate example frames against the JSON Schema
         run: |
           # Runner Python is externally managed, so use a virtualenv.
